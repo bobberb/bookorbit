@@ -245,15 +245,12 @@ describe('OpdsBookService', () => {
     expect(values).toContain('random()');
   });
 
-  it('returns distinct authors and membership-backed series with and without access', async () => {
-    const { service, db } = makeService([[{ name: 'Frank Herbert', bookCount: 2 }], [{ id: 42, name: 'Dune', bookCount: 2 }]]);
+  it('returns membership-backed series with and without access', async () => {
+    const { service, db } = makeService([[{ id: 42, name: 'Dune', bookCount: 2 }]]);
     const accessSpy = vi.spyOn(service, 'getAccessibleLibraryIds');
 
     accessSpy.mockResolvedValueOnce([]);
-    await expect(service.getDistinctAuthors(1)).resolves.toEqual([]);
-
-    accessSpy.mockResolvedValueOnce([1]);
-    await expect(service.getDistinctAuthors(1)).resolves.toEqual([{ name: 'Frank Herbert', bookCount: 2 }]);
+    await expect(service.getDistinctSeries(1)).resolves.toEqual([]);
 
     accessSpy.mockResolvedValueOnce([1]);
     await expect(service.getDistinctSeries(1)).resolves.toEqual([{ id: 42, name: 'Dune', bookCount: 2 }]);
@@ -646,6 +643,23 @@ describe('OpdsBookService', () => {
         }),
         expect.objectContaining({ id: 2, seriesName: null, previews: [] }),
       ]);
+    });
+
+    it('skips the top-series and preview lookups when details is false, keeping rows and total', async () => {
+      const rows = [{ id: 1, name: 'Frank Herbert', hasPhoto: true, letter: 'H', bookCount: 3, readingCount: 1, finishedCount: 1 }];
+      const full = authorPage(rows, [{ key: 'H', index: 0, count: 1 }]);
+      const lean = authorPage(rows, [{ key: 'H', index: 0, count: 1 }]);
+      vi.spyOn(full.service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+      vi.spyOn(lean.service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+
+      await full.service.getDistinctAuthorsPage(7, { limit: 10, offset: 0 });
+      const result = await lean.service.getDistinctAuthorsPage(7, { limit: 10, offset: 0, details: false });
+
+      expect(result.total).toBe(1);
+      expect(result.items).toEqual([expect.objectContaining({ id: 1, name: 'Frank Herbert', bookCount: 3, seriesName: null, previews: [] })]);
+      expect(lean.db.select.mock.calls.length).toBeLessThan(full.db.select.mock.calls.length);
+      expect(lean.db.selectDistinctOn).not.toHaveBeenCalled();
+      expect(full.db.selectDistinctOn).toHaveBeenCalled();
     });
 
     it('ranks author previews in progress first, then finished, then newest, three per author in one query', async () => {

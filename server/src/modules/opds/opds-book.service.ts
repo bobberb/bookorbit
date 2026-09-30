@@ -654,25 +654,6 @@ export class OpdsBookService {
     return this.fetchBookEntries(ids);
   }
 
-  async getDistinctAuthors(userId: number, isSuperuser = false, contentFilters?: ContentFilterRules): Promise<{ name: string; bookCount: number }[]> {
-    const accessibleIds = await this.getAccessibleLibraryIds(userId, isSuperuser);
-    if (accessibleIds.length === 0) return [];
-
-    const filterClauses = !isSuperuser && contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
-
-    return this.db
-      .select({
-        name: authors.name,
-        bookCount: sql<number>`count(DISTINCT ${bookAuthors.bookId})::int`,
-      })
-      .from(authors)
-      .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
-      .innerJoin(books, and(eq(books.id, bookAuthors.bookId), eq(books.status, 'present'), ...filterClauses))
-      .where(inArray(books.libraryId, accessibleIds))
-      .groupBy(authors.name, authors.sortName)
-      .orderBy(sql`${authors.sortName} ASC NULLS LAST`);
-  }
-
   async getDistinctSeries(
     userId: number,
     isSuperuser = false,
@@ -699,7 +680,15 @@ export class OpdsBookService {
 
   async getDistinctAuthorsPage(
     userId: number,
-    opts: { q?: string; limit: number; offset: number; sort?: CatalogListSort; filter?: CatalogListFilter } & CatalogVisibilityOptions,
+    opts: {
+      q?: string;
+      limit: number;
+      offset: number;
+      sort?: CatalogListSort;
+      filter?: CatalogListFilter;
+      // false skips the top-series and preview lookups, for callers that only list names.
+      details?: boolean;
+    } & CatalogVisibilityOptions,
     isSuperuser = false,
     contentFilters?: ContentFilterRules,
   ): Promise<OpdsCatalogListPage<OpdsAuthorPageRow>> {
@@ -761,10 +750,13 @@ export class OpdsBookService {
     const hasNext = rows.length > opts.limit;
     const pageRows = hasNext ? rows.slice(0, opts.limit) : rows;
     const authorIds = pageRows.map((row) => row.id);
-    const [seriesNames, previews] = await Promise.all([
-      this.findTopSeriesNameByAuthor(authorIds, accessibleIds, filterClauses),
-      this.findAuthorPreviewRows(userId, authorIds, accessibleIds, filterClauses),
-    ]);
+    const [seriesNames, previews] =
+      opts.details === false
+        ? [new Map<number, string>(), new Map<number, OpdsPreviewBookRow[]>()]
+        : await Promise.all([
+            this.findTopSeriesNameByAuthor(authorIds, accessibleIds, filterClauses),
+            this.findAuthorPreviewRows(userId, authorIds, accessibleIds, filterClauses),
+          ]);
 
     return {
       items: pageRows.map((row) => ({
