@@ -67,7 +67,7 @@ type ContextSeriesRow = {
   seriesIndex: string | null;
 };
 
-type OpdsSortOrder =
+export type OpdsSortOrder =
   | 'recent'
   | 'recent_asc'
   | 'updated'
