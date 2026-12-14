@@ -157,8 +157,17 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant authors navigation feed', () => {
-    const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }]);
+    const xml = new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }]);
     assertNavigationFeed(xml, { 'Frank Herbert': OPDS_MIME_ACQ });
+  });
+
+  it('links author entries to an id-keyed acquisition feed', () => {
+    const feed = parseFeed(new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }]));
+    const [entry] = (feed.entry ?? []) as Array<Record<string, any>>;
+    const [subsection] = (Array.isArray(entry.link) ? entry.link : [entry.link]) as Array<Record<string, string>>;
+
+    expect(entry.id).toBe('urn:bookorbit:author:12');
+    expect(subsection).toMatchObject({ '@_rel': 'subsection', '@_href': `${BASE}/catalog?authorId=12`, '@_type': OPDS_MIME_ACQ });
   });
 
   it('generates a conformant series navigation feed', () => {
@@ -216,7 +225,7 @@ describe('OPDS 1.2 conformance', () => {
 
   describe('authors navigation pagination', () => {
     it('emits navigation-typed first/previous/next links on a middle page', () => {
-      const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }], 2, 10, true);
+      const xml = new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, true);
       const feed = parseFeed(xml);
 
       assertFeedEssentials(xml, feed);
@@ -230,7 +239,7 @@ describe('OPDS 1.2 conformance', () => {
     });
 
     it('omits first/previous on page 1, next on the final page, and last without a total', () => {
-      const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }], 1, 10, false);
+      const xml = new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 1, 10, false);
       const feed = parseFeed(xml);
 
       for (const rel of ['first', 'previous', 'next', 'last']) {
@@ -239,7 +248,7 @@ describe('OPDS 1.2 conformance', () => {
     });
 
     it('emits a navigation-typed last link to the final page when a total is supplied', () => {
-      const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }], 2, 10, true, 95);
+      const xml = new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, true, 95);
       const feed = parseFeed(xml);
 
       expect(linkByRel(feed, 'last')).toMatchObject({ '@_href': `${BASE}/authors?page=10&size=10`, '@_type': OPDS_MIME_NAV });

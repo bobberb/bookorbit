@@ -400,6 +400,43 @@ describe('OpdsController', () => {
     );
   });
 
+  it('per-author catalog keyed by id filters, titles, and links up to /authors', async () => {
+    const { controller, opdsBookService, opdsService } = makeController();
+    const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
+
+    await controller.catalog(
+      user,
+      1,
+      50,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      makeReply(),
+      undefined,
+      'title_asc',
+      '12',
+    );
+
+    expect(opdsBookService.getBooksPage).toHaveBeenCalledWith(7, 'title_asc', 1, 50, { authorId: 12 }, false, undefined);
+    const call = opdsService.generateAcquisitionFeed.mock.calls[0];
+    expect(call[1]).toBe('urn:bookorbit:catalog:authorId:12');
+    expect(call[6]).toBe('/api/v1/opds/catalog?authorId=12&page=1&size=50&sort=title_asc');
+    expect(call[10]).toBe('/api/v1/opds/authors');
+  });
+
+  it.each(['abc', '0', '-3', '1.5'])('rejects a non-positive-integer authorId (%s)', async (authorId) => {
+    const { controller, opdsBookService } = makeController();
+    const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
+
+    await expect(
+      controller.catalog(user, 1, 50, undefined, undefined, undefined, undefined, undefined, undefined, makeReply(), undefined, undefined, authorId),
+    ).rejects.toThrow(BadRequestException);
+    expect(opdsBookService.getBooksPage).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid catalog filter ids and deep pagination windows', async () => {
     const { controller } = makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;

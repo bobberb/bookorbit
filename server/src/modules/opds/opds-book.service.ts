@@ -37,6 +37,7 @@ type OpdsBookFilters = {
   collectionId?: number;
   smartScopeId?: number;
   author?: string;
+  authorId?: number;
   series?: string;
   seriesId?: number;
   q?: string;
@@ -396,6 +397,10 @@ export class OpdsBookService {
       clauses.push(
         sql`${books.id} IN (SELECT ${bookAuthors.bookId} FROM ${bookAuthors} INNER JOIN ${authors} ON ${authors.id} = ${bookAuthors.authorId} WHERE ${authors.name} = ${filters.author})`,
       );
+    }
+
+    if (filters?.authorId !== undefined) {
+      clauses.push(sql`${books.id} IN (SELECT ${bookAuthors.bookId} FROM ${bookAuthors} WHERE ${bookAuthors.authorId} = ${filters.authorId})`);
     }
 
     const seriesFilter = this.resolveSeriesFilter(filters);

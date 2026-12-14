@@ -134,6 +134,7 @@ export class OpdsController {
     @Res() reply?: FastifyReply,
     @Query('seriesId') seriesIdStr?: string,
     @Query('sort') sortStr?: string,
+    @Query('authorId') authorIdStr?: string,
   ) {
     const clampedSize = Math.min(Math.max(size, 1), 100);
     const clampedPage = Math.max(page, 1);
@@ -147,11 +148,13 @@ export class OpdsController {
     const collectionId = this.parseOptionalPositiveInt('collectionId', collectionIdStr);
     const smartScopeId = this.parseOptionalPositiveInt('smartScopeId', smartScopeIdStr);
     const seriesId = this.parseOptionalPositiveInt('seriesId', seriesIdStr);
+    const authorId = this.parseOptionalPositiveInt('authorId', authorIdStr);
 
     if (libraryId !== undefined) filters.libraryId = libraryId;
     if (collectionId !== undefined) filters.collectionId = collectionId;
     if (smartScopeId !== undefined) filters.smartScopeId = smartScopeId;
     if (seriesId !== undefined) filters.seriesId = seriesId;
+    if (authorId !== undefined) filters.authorId = authorId;
     if (author) filters.author = author;
     if (series) filters.series = series;
     if (q) filters.q = q;
@@ -180,7 +183,7 @@ export class OpdsController {
     const feedId = filterSuffix ? `urn:bookorbit:catalog:${filterSuffix}` : 'urn:bookorbit:catalog';
 
     const feedTitle = q ? `Search: ${q}` : 'Catalog';
-    const upPath = this.resolveUpPath({ author, collectionId, libraryId, series, seriesId, smartScopeId });
+    const upPath = this.resolveUpPath({ author, authorId, collectionId, libraryId, series, seriesId, smartScopeId });
     const xml = this.opdsService.generateAcquisitionFeed(
       feedTitle,
       feedId,
@@ -424,6 +427,7 @@ export class OpdsController {
   // all-books feed links up to the root nav.
   private resolveUpPath(filters: {
     author?: string;
+    authorId?: number;
     series?: string;
     seriesId?: number;
     collectionId?: number;
@@ -431,7 +435,7 @@ export class OpdsController {
     libraryId?: number;
   }): string {
     const BASE = '/api/v1/opds';
-    if (filters.author) return `${BASE}/authors`;
+    if (filters.author || filters.authorId !== undefined) return `${BASE}/authors`;
     if (filters.series || filters.seriesId !== undefined) return `${BASE}/series`;
     if (filters.collectionId !== undefined) return `${BASE}/collections`;
     if (filters.smartScopeId !== undefined) return `${BASE}/smart-scopes`;

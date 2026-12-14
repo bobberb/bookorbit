@@ -162,6 +162,24 @@ describe('OpdsBookService', () => {
     expect(searchSpy).toHaveBeenCalledWith('arrakis');
   });
 
+  it('filters the catalog by author id through the book_authors join, without matching on names', async () => {
+    const { service } = makeService();
+    vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValue([1]);
+    const paginatedSpy = vi.spyOn(testable(service), 'paginatedBookQuery').mockResolvedValue({ entries: [], total: 0 });
+
+    await service.getBooksPage(7, 'recent', 1, 20, { authorId: 12 });
+    const byId = renderSql(paginatedSpy.mock.calls[0]![0]);
+    expect(byId.sql).toContain('"book_authors"."author_id" = $');
+    expect(byId.sql).not.toContain('"authors"."name"');
+    expect(byId.params).toContain(12);
+
+    // The name filter stays available for links issued before author ids.
+    await service.getBooksPage(7, 'recent', 1, 20, { author: 'Frank Herbert' });
+    const byName = renderSql(paginatedSpy.mock.calls[1]![0]);
+    expect(byName.sql).toContain('"authors"."name" = $');
+    expect(byName.params).toContain('Frank Herbert');
+  });
+
   it('pages the bulk manifest by book id and reports whether more rows follow', async () => {
     const { service } = makeService();
     vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValue([1]);

@@ -80,7 +80,7 @@ describe('OpdsService', () => {
       ['libraries', () => makeService().generateLibrariesNavigation([{ id: 1, name: 'Main', bookCount: 2 }])],
       ['collections', () => makeService().generateCollectionsNavigation([{ id: 1, name: 'Favourites', bookCount: 2 }])],
       ['smart scopes', () => makeService().generateSmartScopesNavigation([{ id: 1, name: 'Unread', icon: null }])],
-      ['authors', () => makeService().generateAuthorsNavigation([{ name: 'Brandon Sanderson', bookCount: 2 }])],
+      ['authors', () => makeService().generateAuthorsNavigation([{ id: 1, name: 'Brandon Sanderson', bookCount: 2 }])],
       ['series', () => makeService().generateSeriesNavigation([{ id: 1, name: 'Mistborn', bookCount: 2 }])],
       ['acquisition', () => makeService().generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 0, 1, 50, `${BASE}/catalog`, 'tok')],
     ];
@@ -152,39 +152,39 @@ describe('OpdsService', () => {
   });
 
   describe('generateAuthorsNavigation', () => {
-    it('URL-encodes author names', () => {
+    it('links each author by id, never by name', () => {
       const service = makeService();
-      const xml = service.generateAuthorsNavigation([{ name: 'J.R.R. Tolkien', bookCount: 12 }]);
-
-      expect(xml).toContain('<title>J.R.R. Tolkien</title>');
-      expect(xml).toContain(encodeURIComponent('J.R.R. Tolkien'));
-    });
-
-    it('URL-encodes author names with spaces and non-ASCII characters', () => {
-      const service = makeService();
-      const xml = service.generateAuthorsNavigation([{ name: 'Gabriel García Márquez', bookCount: 4 }]);
+      const xml = service.generateAuthorsNavigation([{ id: 7, name: 'Gabriel García Márquez', bookCount: 4 }]);
 
       expect(xml).toContain('<title>Gabriel García Márquez</title>');
-      const encoded = encodeURIComponent('Gabriel García Márquez');
-      expect(encoded).toBe('Gabriel%20Garc%C3%ADa%20M%C3%A1rquez');
-      expect(xml).toContain(`${BASE}/catalog?author=${encoded}`);
-      expect(xml).toContain(`urn:bookorbit:author:${encoded}`);
-      // The raw name (with spaces / accents) must never leak into the href.
-      expect(xml).not.toContain(`author=Gabriel García`);
+      expect(xml).toContain(`<id>urn:bookorbit:author:7</id>`);
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=7"`);
+      expect(xml).not.toContain('author=');
     });
 
-    it('URL-encodes reserved characters (& and /) in the href', () => {
+    it('escapes reserved characters in the title and keeps them out of the href', () => {
       const service = makeService();
-      const xml = service.generateAuthorsNavigation([{ name: 'AC/DC & Friends', bookCount: 1 }]);
+      const xml = service.generateAuthorsNavigation([{ id: 3, name: 'AC/DC & Friends', bookCount: 1 }]);
 
-      const encoded = encodeURIComponent('AC/DC & Friends');
-      expect(encoded).toBe('AC%2FDC%20%26%20Friends');
-      expect(xml).toContain(`${BASE}/catalog?author=${encoded}`);
+      expect(xml).toContain('<title>AC/DC &amp; Friends</title>');
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=3"`);
+      expect(xml).not.toContain('AC%2FDC');
+    });
+
+    it('keeps two authors whose names differ only by case or accents as separate links', () => {
+      const service = makeService();
+      const xml = service.generateAuthorsNavigation([
+        { id: 1, name: 'Jose Saramago', bookCount: 1 },
+        { id: 2, name: 'José Saramago', bookCount: 2 },
+      ]);
+
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=1"`);
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=2"`);
     });
 
     it('emits self/first/previous/next links reflecting the current page and hasNext', () => {
       const service = makeService();
-      const xml = service.generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }], 2, 10, true);
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, true);
 
       expect(xml).toContain(`<link rel="self" href="${BASE}/authors?page=2&amp;size=10"`);
       expect(xml).toContain(`<link rel="first" href="${BASE}/authors?page=1&amp;size=10"`);
@@ -194,7 +194,7 @@ describe('OpdsService', () => {
 
     it('omits previous/first on page 1 and omits next when hasNext is false', () => {
       const service = makeService();
-      const xml = service.generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }], 1, 10, false);
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 1, 10, false);
 
       expect(xml).toContain(`<link rel="self" href="${BASE}/authors?page=1&amp;size=10"`);
       expect(xml).not.toContain('rel="previous"');

@@ -89,17 +89,18 @@ export class OpdsService {
     );
   }
 
-  generateAuthorsNavigation(items: { name: string; bookCount: number }[], page = 1, size = items.length, hasNext = false, total?: number): string {
+  // Author entries link by id. ?author=<name> still filters, so links clients
+  // saved before the switch keep working, but new links never depend on a name.
+  generateAuthorsNavigation(
+    items: { id: number; name: string; bookCount: number }[],
+    page = 1,
+    size = items.length,
+    hasNext = false,
+    total?: number,
+  ): string {
     const now = new Date().toISOString();
     const entries = items.map((a) =>
-      this.navEntry(
-        `urn:bookorbit:author:${encodeURIComponent(a.name)}`,
-        a.name,
-        `${a.bookCount} books`,
-        `${BASE}/catalog?author=${encodeURIComponent(a.name)}`,
-        now,
-        OPDS_MIME_ACQ,
-      ),
+      this.navEntry(`urn:bookorbit:author:${a.id}`, a.name, `${a.bookCount} books`, `${BASE}/catalog?authorId=${a.id}`, now, OPDS_MIME_ACQ),
     );
 
     const selfPath = `${BASE}/authors?page=${page}&size=${size}`;
