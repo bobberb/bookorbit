@@ -22,7 +22,14 @@ import {
   userBookStatus,
 } from '../../db/schema';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
-import { isAudioFormat, type ContentFilterRules, type GroupRule, type MetadataSeriesMembership } from '@bookorbit/types';
+import {
+  comicChapters,
+  isAudioFormat,
+  isComicFormat,
+  type ContentFilterRules,
+  type GroupRule,
+  type MetadataSeriesMembership,
+} from '@bookorbit/types';
 import { rankFileRowsByBook, rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
@@ -261,6 +268,7 @@ export interface OpdsBookEntry {
   hasCover: boolean;
   authors: string[];
   allFiles?: { id: number; format: string; mediaOverlayAvailable: boolean; contentVersion: string }[];
+  chapters?: { id: number; format: string; title: string }[];
   files: { id: number; format: string }[];
 }
 
@@ -1318,6 +1326,7 @@ export class OpdsBookService {
     readAlong: boolean;
     title: string;
     authorName: string;
+    isChapter: boolean;
   } | null> {
     const candidates = await this.db
       .select({
@@ -1375,6 +1384,7 @@ export class OpdsBookService {
       readAlong: file.format?.toLowerCase() === 'epub' && file.mediaOverlayAvailable,
       title: file.title ?? `book-${bookId}`,
       authorName: authorRow?.name ?? '',
+      isChapter: !!file.format && isComicFormat(file.format) && candidates.length > 1 && comicChapters(candidates).length > 0,
     };
   }
 
@@ -1547,6 +1557,7 @@ export class OpdsBookService {
           id: bookFiles.id,
           format: bookFiles.format,
           role: bookFiles.role,
+          absolutePath: bookFiles.absolutePath,
           sizeBytes: bookFiles.sizeBytes,
           mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
           contentVersion: bookFiles.updatedAt,
@@ -1570,7 +1581,13 @@ export class OpdsBookService {
       new Map(metaRows.map((row) => [row.id, { formatPriority: row.formatPriority as string[] | null, primaryFileId: row.primaryFileId }])),
     );
     const allFilesByBook = new Map<number, NonNullable<OpdsBookEntry['allFiles']>>();
+    const comicsByBook = new Map<number, typeof fileRows>();
     for (const row of rankedFileRows) {
+      if (row.format && isComicFormat(row.format)) {
+        const comics = comicsByBook.get(row.bookId) ?? [];
+        comics.push(row);
+        comicsByBook.set(row.bookId, comics);
+      }
       const files = allFilesByBook.get(row.bookId) ?? [];
       files.push({
         id: row.id,
@@ -1594,6 +1611,8 @@ export class OpdsBookService {
     return metaRows
       .map((row) => {
         const contextSeries = contextSeriesByBook.get(row.id);
+        const comics = comicsByBook.get(row.id);
+        const chapters = comics && comics.length > 1 ? comicChapters(comics) : undefined;
         return {
           id: row.id,
           title: row.title ?? row.folderPath.split('/').pop() ?? 'Untitled',
@@ -1611,6 +1630,13 @@ export class OpdsBookService {
           authors: authorsByBook.get(row.id) ?? [],
           files: filesByBook.get(row.id) ?? [],
           allFiles: allFilesByBook.get(row.id) ?? [],
+          chapters: chapters?.length
+            ? chapters.map(({ file, number, title, release }) => ({
+                id: file.id,
+                format: file.format!,
+                title: [number === null ? null : `Chapter ${number}`, title, release].filter(Boolean).join(' — '),
+              }))
+            : undefined,
         };
       })
       .sort((a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0));

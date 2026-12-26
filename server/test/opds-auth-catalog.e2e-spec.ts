@@ -788,6 +788,34 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
       );
     });
 
+    it('follows a volume to ordered chapter downloads and back to its series without leaking other libraries', async () => {
+      const bookId = visibleBookBeta.bookId;
+      const path = `/api/v1/opds/${bookId}/chapters`;
+      expect((await opdsGet(path, ownerCredentials)).statusCode).toBe(404);
+      const ids: number[] = [];
+      try {
+        for (const name of ['Chapter 10.cbz', 'Chapter 2.cbz']) {
+          const file = join(visibleLibrary.folderPath, name);
+          await writeFile(file, name);
+          ids.push(await attachContentFileToBook(bookId, visibleLibrary, file, 'cbz', ids.length + 1));
+        }
+        const catalog = await opdsGet(`/api/v1/opds/catalog?series=${encodeURIComponent(visibleSeriesName)}`, ownerCredentials);
+        const link = catalog.body.match(/rel="subsection" href="([^"]+\/chapters\?seriesId=(\d+))"/);
+        expect(link?.[1]).toBe(`${path}?seriesId=${link?.[2]}`);
+        const response = await opdsGet(link![1]!, ownerCredentials);
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain(`rel="up" href="/api/v1/opds/catalog?seriesId=${link![2]}"`);
+        expect(response.body.match(/<title>Chapter \d+<\/title>/g)).toEqual(['<title>Chapter 2</title>', '<title>Chapter 10</title>']);
+        expect(response.body.match(/download\?fileId=\d+/g)).toEqual([`download?fileId=${ids[1]}`, `download?fileId=${ids[0]}`]);
+        const download = await opdsGet(`/api/v1/opds/${bookId}/download?fileId=${ids[1]}`, ownerCredentials);
+        expect(download.body).toBe('Chapter 2.cbz');
+        expect(download.headers['content-disposition']).toContain('Chapter 2.cbz');
+        expect((await opdsGet(path, fb2Credentials)).statusCode).toBe(404);
+      } finally {
+        await ctx.db.delete(schema.bookFiles).where(inArray(schema.bookFiles.id, ids));
+      }
+    });
+
     it('exposes every content file for multi-format books', async () => {
       const catalogResponse = await opdsGet('/api/v1/opds/catalog?page=1&size=10', ownerCredentials);
 

@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { isComicFormat } from '@bookorbit/types';
 
 import { esc, fileMimeType, OPDS_MIME_ACQ, OPDS_MIME_ATOM, OPDS_MIME_NAV, OPDS_MIME_SEARCH, xmlEl, xmlLink } from './opds-xml.helpers';
 import { htmlToPlainText } from '../../common/utils/html-to-text.utils';
@@ -149,6 +150,35 @@ export class OpdsService {
     return this.wrapFeed(title, feedId, now, links, entries, total);
   }
 
+  generateChapterFeed(book: OpdsBookEntry, chapters: NonNullable<OpdsBookEntry['chapters']>): string {
+    const updated = book.updatedAt.toISOString();
+    const parent = book.seriesId != null ? `${BASE}/catalog?seriesId=${book.seriesId}` : `${BASE}/catalog`;
+    const links = [
+      xmlLink('self', this.chapterPath(book), OPDS_MIME_ACQ),
+      xmlLink('start', BASE, OPDS_MIME_NAV),
+      xmlLink('up', parent, OPDS_MIME_ACQ),
+      ...this.searchLinks(),
+    ];
+    const authors = book.authors.map((name) => `<author>${xmlEl('name', name)}</author>`).join('\n');
+    const entries = chapters.map(({ id, title, format }) =>
+      [
+        '<entry>',
+        xmlEl('title', title),
+        xmlEl('id', `urn:bookorbit:chapter:${id}`),
+        xmlEl('updated', updated),
+        authors,
+        xmlEl('summary', book.title),
+        xmlLink('http://opds-spec.org/acquisition', `${BASE}/${book.id}/download?fileId=${id}`, fileMimeType(format), format.toUpperCase()),
+        '</entry>',
+      ].join('\n'),
+    );
+    return this.wrapFeed(book.title, `urn:bookorbit:chapters:${book.id}`, updated, links, entries, entries.length);
+  }
+
+  private chapterPath(book: OpdsBookEntry): string {
+    return `${BASE}/${book.id}/chapters${book.seriesId == null ? '' : `?seriesId=${book.seriesId}`}`;
+  }
+
   generateOpenSearchDescription(): string {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -208,6 +238,16 @@ export class OpdsService {
       );
     }
 
+    // Keep direct acquisitions for readers that ignore subsection links in a book entry.
+    if (book.chapters) {
+      lines.push(`  ${xmlLink('subsection', this.chapterPath(book), OPDS_MIME_ACQ, 'Chapters')}`);
+      for (const chapter of book.chapters) {
+        const href = `${BASE}/${book.id}/download?fileId=${chapter.id}`;
+        const label = `${chapter.title} (${chapter.format.toUpperCase()})`;
+        lines.push(`  ${xmlLink('http://opds-spec.org/acquisition', href, fileMimeType(chapter.format), label)}`);
+      }
+    }
+
     const variant = profile?.readAloudDelivery;
     const selectedFiles =
       variant === 'original'
@@ -223,6 +263,7 @@ export class OpdsService {
       for (let i = 0; i < selectedFiles.length; i++) if (selectedFiles[i].format.toLowerCase() === 'epub') selectedFiles[i] = epubs[index++];
     }
     for (const file of selectedFiles) {
+      if (book.chapters && isComicFormat(file.format)) continue;
       const fileVariant = file.format.toLowerCase() === 'epub' ? variant : undefined;
       const narrated = 'mediaOverlayAvailable' in file && file.mediaOverlayAvailable;
       const selection =

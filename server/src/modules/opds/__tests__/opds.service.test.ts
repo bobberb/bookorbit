@@ -31,6 +31,25 @@ function sampleBook(overrides?: Partial<OpdsBookEntry>): OpdsBookEntry {
 }
 
 describe('OpdsService', () => {
+  it('keeps named chapter acquisitions and non-comic alternatives alongside the chapter feed', () => {
+    const service = makeService();
+    const chapters = [
+      { id: 21, title: 'Chapter 1 — A & B', format: 'cbz' },
+      { id: 22, title: 'Chapter 2', format: 'cbz' },
+    ];
+    const book = sampleBook({ seriesId: null, seriesName: null, chapters, files: [...chapters, { id: 23, format: 'pdf' }] });
+    const catalog = service.generateAcquisitionFeed('Catalog', 'urn:catalog', [book], 1, 1, 50, `${BASE}/catalog`, 'tok');
+    expect(catalog).toContain(`rel="subsection" href="${BASE}/1/chapters"`);
+    expect(catalog).toContain('title="Chapter 1 — A &amp; B (CBZ)"');
+    expect(catalog.match(/download\?fileId=\d+/g)).toEqual(['download?fileId=21', 'download?fileId=22', 'download?fileId=23']);
+
+    const feed = service.generateChapterFeed(book, chapters);
+    expect(feed).toContain(`rel="up" href="${BASE}/catalog"`);
+    expect(feed).toContain('<title>Chapter 1 — A &amp; B</title>');
+    expect(feed.match(/urn:bookorbit:chapter:\d+/g)).toEqual(['urn:bookorbit:chapter:21', 'urn:bookorbit:chapter:22']);
+    expect(feed.match(/download\?fileId=\d+/g)).toEqual(['download?fileId=21', 'download?fileId=22']);
+  });
+
   describe('generateRootNavigation', () => {
     it('produces valid OPDS navigation XML', () => {
       const service = makeService();

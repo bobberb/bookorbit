@@ -320,6 +320,45 @@ describe('OpdsBookService', () => {
     await expect(service.validateBookAccess(5, 7)).resolves.toBeUndefined();
   });
 
+  it('orders chapters numerically with extras last and leaves alternate editions alone', async () => {
+    const contentVersion = new Date('2026-01-01');
+    const files = ['Chapter 10.cbz', 'Extra.cb7', 'Chapter 2.cbr', 'Volume 1.cbz', 'Volume 1.cbr'].map((name, id) => ({
+      id: id + 1,
+      bookId: id < 3 ? 1 : 2,
+      role: 'content',
+      format: name.split('.').pop(),
+      absolutePath: `/books/${name}`,
+      contentVersion,
+      updatedAt: contentVersion,
+    }));
+    const { service } = makeService([
+      [
+        { id: 1, title: 'One' },
+        { id: 2, title: 'Two' },
+      ],
+      [],
+      files,
+      files.slice(0, 3),
+      [],
+    ]);
+    const [volume, editions] = await testable(service).fetchBookEntries([1, 2]);
+    expect(volume).toMatchObject({
+      chapters: [
+        { id: 3, title: 'Chapter 2', format: 'cbr' },
+        { id: 1, title: 'Chapter 10', format: 'cbz' },
+        { id: 2, title: 'Extra', format: 'cb7' },
+      ],
+    });
+    expect(editions).toMatchObject({
+      chapters: undefined,
+      files: expect.arrayContaining([
+        { id: 4, format: 'cbz' },
+        { id: 5, format: 'cbr' },
+      ]),
+    });
+    await expect(service.getBookFiles(1, 3)).resolves.toMatchObject({ isChapter: true, absolutePath: '/books/Chapter 2.cbr' });
+  });
+
   it('resolves getBookFiles with fallback formatting and title values', async () => {
     const { service } = makeService([
       [],
@@ -341,6 +380,7 @@ describe('OpdsBookService', () => {
       readAlong: false,
       title: 'book-7',
       authorName: '',
+      isChapter: false,
     });
   });
 

@@ -16,7 +16,7 @@ import {
 import { createReadStream } from 'fs';
 import { mkdtemp, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import type { FastifyReply } from 'fastify';
 
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
@@ -300,6 +300,29 @@ export class OpdsController {
   }
 
   @ResolvesMergedBook({ params: ['bookId'] })
+  @Get(':bookId/chapters')
+  async chapters(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @OpdsUser() user: OpdsRequestUser,
+    @Res() reply: FastifyReply,
+    @Query('seriesId') seriesIdStr?: string,
+  ) {
+    const seriesId = this.parseOptionalPositiveInt('seriesId', seriesIdStr);
+    const { entries } = await this.opdsBookService.getBooksPage(
+      user.userId,
+      user.sortOrder,
+      1,
+      1,
+      { ids: [bookId], seriesId },
+      user.isSuperuser,
+      user.contentFilters,
+    );
+    const [book] = entries;
+    if (!book?.chapters) throw new NotFoundException('Chapter volume not found');
+    this.sendXml(reply, this.opdsService.generateChapterFeed(book, book.chapters), OPDS_MIME_ACQ);
+  }
+
+  @ResolvesMergedBook({ params: ['bookId'] })
   @Get(':bookId/download')
   async download(
     @Param('bookId', ParseIntPipe) bookId: number,
@@ -334,12 +357,14 @@ export class OpdsController {
             this.scanner.rescanRegisteredFile(bookFiles.libraryId, bookId, bookFiles.id, absolutePath);
           throw error;
         });
-      const filename = await this.bookService.resolveDownloadFilename({
-        bookId,
-        absolutePath,
-        format,
-        mediaOverlayAvailable: artifact.actualVariant === 'original' && bookFiles.readAlong,
-      });
+      const filename = bookFiles.isChapter
+        ? basename(absolutePath)
+        : await this.bookService.resolveDownloadFilename({
+            bookId,
+            absolutePath,
+            format,
+            mediaOverlayAvailable: artifact.actualVariant === 'original' && bookFiles.readAlong,
+          });
       return this.selections.stream(artifact, filename, fileMimeType(format), reply);
     }
 
@@ -347,12 +372,14 @@ export class OpdsController {
     const servedPath = served?.path ?? absolutePath;
     try {
       const { size: fileSize } = await stat(servedPath);
-      const filename = await this.bookService.resolveDownloadFilename({
-        bookId,
-        absolutePath,
-        format: format === 'unknown' ? null : format,
-        mediaOverlayAvailable: false,
-      });
+      const filename = bookFiles.isChapter
+        ? basename(absolutePath)
+        : await this.bookService.resolveDownloadFilename({
+            bookId,
+            absolutePath,
+            format: format === 'unknown' ? null : format,
+            mediaOverlayAvailable: false,
+          });
 
       reply.header('Content-Disposition', contentDispositionHeader('attachment', filename, 'download'));
       reply.header('Content-Length', fileSize);
