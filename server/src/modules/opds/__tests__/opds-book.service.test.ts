@@ -3,6 +3,7 @@ import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
+import { MAX_OFFSET_ROWS } from '../../../common/constants/pagination.constants';
 import { authors, bookSeries, bookSeriesMemberships } from '../../../db/schema';
 import { OpdsBookService, readStatusBucket } from '../opds-book.service';
 import { OpdsCollectionRepository } from '../opds-collection.repository';
@@ -161,6 +162,19 @@ describe('OpdsBookService', () => {
     ).resolves.toEqual({ entries: [{ id: 9 }], total: 1 });
     expect(paginatedSpy).toHaveBeenCalledTimes(3);
     expect(searchSpy).toHaveBeenCalledWith('arrakis');
+  });
+
+  it('keeps author and reader exclusions when narrowing a smart scope', async () => {
+    const { service } = makeService([[{ userId: 7, isPublic: false }]]);
+    const paginated = vi.spyOn(testable(service), 'paginatedBookQuery').mockResolvedValue({ entries: [], total: 0 });
+
+    await service.getBooksPage(7, 'recent', 1, 20, { smartScopeId: 4, authorId: 12, excludeIds: [43, 51], excludeAudioOnly: true });
+
+    const where = renderSql(paginated.mock.calls[0]![0]);
+    expect(where.sql).toContain('"book_authors"."author_id" = $');
+    expect(where.sql).toContain('"books"."id" <> ALL(');
+    expect(where.sql).toContain('bool_and(');
+    expect(where.params).toEqual(expect.arrayContaining([12, 'present', [43, 51]]));
   });
 
   it('filters the catalog by author id through the book_authors join, without matching on names', async () => {
@@ -711,6 +725,27 @@ describe('OpdsBookService', () => {
     function authorPage(rows: unknown[], summary: unknown[] = [], previews: unknown[] = [], seriesNames: unknown[] = []) {
       return makeService([[], rows, summary, [], previews], {}, [seriesNames]);
     }
+
+    it('starts a deep author page at the requested rank and reserves one row for next', async () => {
+      const offset = MAX_OFFSET_ROWS + 1;
+      const rows = [
+        { id: 42, name: 'Young', bookCount: 1 },
+        { id: 17, name: 'Zimmer', bookCount: 2 },
+      ];
+      const { service, db } = makeService([[], [], rows, [{ key: 'Y', index: 0, count: offset + 2 }]]);
+
+      const result = await service.getDistinctAuthorsPage(7, { offset, limit: 1, details: false });
+
+      const [, ranks, page] = selectChains(db);
+      const range = renderSql(ranks!.where.mock.calls[0]![0]);
+      expect(range.sql).toContain('>= $');
+      expect(range.params).toContain(offset);
+      expect(ranks!.limit).toHaveBeenCalledWith(2);
+      expect(page!.offset).toHaveBeenCalledWith(0);
+      expect(result.items.map((author) => author.id)).toEqual([42]);
+      expect(result.hasNext).toBe(true);
+      expect(result.total).toBe(offset + 2);
+    });
 
     it('orders authors by the sort name, falling back to the display name, then name and id so offsets are stable', async () => {
       const { service, db } = authorPage([]);

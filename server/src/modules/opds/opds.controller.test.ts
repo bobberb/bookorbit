@@ -136,6 +136,13 @@ describe('OpdsController', () => {
     expect(opdsService.generateSeriesNavigation).toHaveBeenCalledWith([{ name: 'Dune', bookCount: 2 }]);
   });
 
+  it('rejects an unsafe author offset before querying the catalog', async () => {
+    const { controller, opdsBookService } = await makeController();
+    const user = { userId: 8, isSuperuser: false } as never;
+    await expect(controller.authors(user, Number.MAX_SAFE_INTEGER, 2, makeReply())).rejects.toThrow(BadRequestException);
+    expect(opdsBookService.getDistinctAuthorsPage).not.toHaveBeenCalled();
+  });
+
   it('authors nav paginates: clamps window, threads page/size, and enforces the deep-pagination guard', async () => {
     const { controller, opdsBookService, opdsService } = await makeController();
     const user = { userId: 8, isSuperuser: false } as never;
